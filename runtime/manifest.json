@@ -1,23 +1,24 @@
 {
-  "portVersion": "0.12.0-wasm.3",
-  "haqumeiVersion": "0.12.0",
-  "haqumeiCommit": "f31c4342f0d94ffba08ce4b5abeb19b07bac5ac4",
-  "dictionaryDate": "2026-09-09",
+  "portVersion": "0.12.5-wasm.1",
+  "haqumeiVersion": "0.12.5",
+  "haqumeiCommit": "8ace4614dbe0a4497f23456029d80fabad6f9eaa",
+  "dictionaryDate": "2026-12-24",
+  "dictionaryArchiveSha256": "31c43341f2fa2b9747c00abb5133f4bd24d5a28bfc0042d64b24e1b7cce8c929",
   "wasm": {
     "filename": "haqumei_wasm_bg.wasm",
-    "sizeBytes": 2098235,
-    "sha256": "aa568de2c11113266e4279a6236b9adf1c6ef07fcc372462fc9311a823f620a7"
+    "sizeBytes": 2775785,
+    "sha256": "c5535a932c69c8ee81280744a638dcb49a0c3c2a3c9666d7c39247b77aa4a9ed"
   },
   "dictionary": {
-    "filename": "haqumei_dictionary_v0.12.0.bin.gz",
-    "gzipSizeBytes": 21417838,
-    "gzipSha256": "a0c396977306c4f823953bc2f82ae3a3011d26824757da00f3b80cdbf38aab03",
-    "rawSizeBytes": 107584518,
+    "filename": "haqumei_dictionary_v0.12.5.bin.gz",
+    "gzipSizeBytes": 21399528,
+    "gzipSha256": "f3cf835a4912b3bac609066d3c0d047e1fe2d5ecc8c6c57a57473591d864b1b0",
+    "rawSizeBytes": 107589766,
     "parts": [
       {
         "name": "system.bin",
-        "sizeBytes": 103529760,
-        "sha256": "7d6e2e7fb084531c51b1183bf2378ad3bd04a88364c597f3f8a98bae54af0bb6"
+        "sizeBytes": 103535008,
+        "sha256": "93f1c38406eb5a39052c2b732c556ada86b3628985c39c9b1d0e9ecfac44a746"
       },
       {
         "name": "char.bin",

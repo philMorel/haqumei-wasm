@@ -1,7 +1,7 @@
 # Port overlay
 
-Base source: `o24s/haqumei` commit `f31c4342f0d94ffba08ce4b5abeb19b07bac5ac4` (Haqumei 0.12.0).
+Base source: `o24s/haqumei` commit `8ace4614dbe0a4497f23456029d80fabad6f9eaa` (Haqumei 0.12.5).
 
-`upstream.patch` contains the target-gated changes required by browser WASM. `haqumei-wasm/` is the wasm-bindgen wrapper crate. `haqumei/src/nani_model_data.rs` is generated decision-tree data equivalent to Haqumei's tiny pretrained `何` ONNX model. `vibrato-rkyv-0.7.17.patch` removes native-only mmap/cache dependencies from the WASM target and adds aligned in-memory dictionary ownership.
+The latest upstream supports feature-gated inference and an in-memory dictionary already. `upstream.patch` retains only the browser-side adaptations and bounded dictionary inspection. `haqumei-wasm/` is the wasm-bindgen wrapper. The `nani_predict_wasm.rs` and `nani_model_data.rs` files reuse the original port's decision-tree evaluator and its generated model data; both upstream ONNX model files have byte-identical SHA-256 hashes to 0.12.0. `vibrato-rkyv-0.7.20.patch` adds aligned in-memory dictionary ownership and bounded system feature inspection to the current tokenizer.
 
-Run `../scripts/prepare-upstream.sh` to materialize a patched upstream checkout, then `../scripts/build-web.sh` to compile and compare the generated package with the committed runtime assets.
+Run `../scripts/prepare-upstream.sh` then `../scripts/build-web.sh` using Rust 1.101.0 and wasm-bindgen-cli 0.2.127. Build comparison uses remapped paths and actual WASM reading/loader smoke tests.
