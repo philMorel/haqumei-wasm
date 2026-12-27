@@ -4,7 +4,7 @@ import { createGunzip } from "node:zlib";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const [wasmDir, dictionaryDir] = process.argv.slice(2);
-const manifest = JSON.parse(readFileSync(new URL("../runtime/manifest.json", import.meta.url),"utf8"));
+const manifest = JSON.parse(readFileSync(process.argv[4] ?? new URL("../runtime/manifest.json", import.meta.url),"utf8"));
 const runtime = await import(pathToFileURL(path.resolve(wasmDir,"haqumei_wasm.js")).href);
 const bytes = readFileSync(path.resolve(wasmDir,manifest.wasm.filename));
 assert(WebAssembly.validate(bytes));

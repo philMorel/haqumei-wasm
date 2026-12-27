@@ -2,3 +2,5 @@
 pkg/
 target/
 .DS_Store
+
+.upstream-watch/

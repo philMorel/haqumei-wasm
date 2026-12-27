@@ -42,3 +42,7 @@ Runtime files are committed under a versioned `runtime/` directory so consumers 
 ## License
 
 Haqumei is Apache-2.0; see `LICENSE`. Dictionary and pyopenjtalk-related notices are in `COPYING-dictionary.txt` and `LICENSE-pyopenjtalk.txt`.
+
+## Automatic upstream candidate builds
+
+`Upstream Haqumei watch` checks the official upstream's stable version tags every six hours (and can be manually dispatched). A new upstream tag triggers a **candidate** build: clean tag checkout, three-way port overlay application, matching tokenizer/wasm-bindgen dependencies, upstream dictionary SHA-256 verification, streamed G2P smoke tests, and a versioned GitHub Actions artifact with runtime, lockfile and manifest. On a port source conflict, incompatible tokenizer or changed embedded 何 model, the build fails visibly rather than silently delivering a stale or incorrect runtime. A candidate is not a promoted stable release or an automatic update of a consuming plugin. Previously verified candidates are skipped on scheduled checks; manual dispatch can force rebuilding the pinned/latest tag.

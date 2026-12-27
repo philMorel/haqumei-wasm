@@ -1,0 +1,93 @@
+name: Upstream Haqumei watch
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional stable upstream tag (default: latest)"
+        required: false
+        type: string
+      force:
+        description: "Rebuild even when latest tag matches pinned version"
+        required: false
+        type: boolean
+        default: false
+  push:
+    paths:
+      - .github/workflows/upstream-watch.yml
+      - scripts/check-upstream.py
+      - scripts/build-upstream-candidate.sh
+      - scripts/candidate-metadata.py
+      - scripts/package-candidate.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: haqumei-upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.14.1"
+      - name: Detect newest stable upstream tag
+        id: upstream
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+          FORCE_BUILD: ${{ inputs.force || github.event_name == 'push' }}
+        run: |
+          python3 scripts/check-upstream.py --self-test
+          args=()
+          if [ -n "$REQUESTED_TAG" ]; then args+=(--tag "$REQUESTED_TAG"); fi
+          if [ "$FORCE_BUILD" = true ]; then args+=(--force); fi
+          python3 scripts/check-upstream.py "${args[@]}"
+      - name: Skip previously verified candidate
+        id: candidate-cache
+        if: steps.upstream.outputs.build == 'true' && github.event_name == 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: .upstream-watch/verified
+          key: upstream-candidate-${{ steps.upstream.outputs.commit }}-${{ github.sha }}
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.upstream.outputs.build == 'true' && steps.candidate-cache.outputs.cache-hit != 'true'
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Rebase port and build verified upstream WASM candidate
+        if: steps.upstream.outputs.build == 'true' && steps.candidate-cache.outputs.cache-hit != 'true'
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
+          COMMIT: ${{ steps.upstream.outputs.commit }}
+        run: |
+          mkdir -p .upstream-watch
+          set -o pipefail
+          scripts/build-upstream-candidate.sh "$TAG" "$COMMIT" .upstream-watch/candidate 2>&1 | tee .upstream-watch/build.log
+      - name: Upload candidate runtime and build log
+        if: steps.upstream.outputs.build == 'true' && steps.candidate-cache.outputs.cache-hit != 'true' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: haqumei-${{ steps.upstream.outputs.tag }}-candidate
+          path: |
+            .upstream-watch/candidate/
+            .upstream-watch/build.log
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 30
+      - name: Mark verified candidate
+        if: steps.upstream.outputs.build == 'true' && steps.candidate-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .upstream-watch
+          printf "%s\n" "${{ steps.upstream.outputs.commit }}" > .upstream-watch/verified
+      - name: No new upstream version
+        if: steps.upstream.outputs.build != 'true'
+        run: echo "Latest stable upstream ${{ steps.upstream.outputs.tag }} matches or predates pinned ${{ steps.upstream.outputs.pinned }}."

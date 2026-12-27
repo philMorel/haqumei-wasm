@@ -5,8 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const manifest = JSON.parse(readFileSync(path.join(root, "runtime/manifest.json"), "utf8"));
-const runtimeDir = path.join(root, "runtime", `v${manifest.portVersion}`);
+const manifest = JSON.parse(readFileSync(process.argv[3] ?? path.join(root, "runtime/manifest.json"), "utf8"));
+const runtimeDir = process.argv[2] ?? path.join(root, "runtime", `v${manifest.portVersion}`);
 
 function sha256File(filename) {
   const bytes = readFileSync(filename);
