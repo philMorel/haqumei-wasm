@@ -1,4 +1,4 @@
-name: Upstream Haqumei watch
+name: Upstream Haqumei dynamic q50 watch
 
 on:
   schedule:
@@ -6,89 +6,110 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Optional stable upstream tag (default: latest)"
+        description: "Optional stable upstream tag for a candidate test (no publishing)"
         required: false
         type: string
       force:
-        description: "Rebuild even when latest tag matches pinned version"
+        description: "Verify even the already reviewed version (no publishing)"
         required: false
         type: boolean
         default: false
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/upstream-watch.yml
-      - scripts/check-upstream.py
-      - scripts/build-upstream-candidate.sh
-      - scripts/candidate-metadata.py
-      - scripts/package-candidate.py
 
 permissions:
   contents: read
-
 concurrency:
   group: haqumei-upstream-watch
   cancel-in-progress: false
 
 jobs:
   candidate:
-    runs-on: ubuntu-latest
+    if: github.repository == 'philMorel/haqumei-wasm'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      tag: ${{ steps.plan.outputs.tag }}
+    env:
+      RUSTUP_TOOLCHAIN: '1.101.0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24.14.1"
-      - name: Detect newest stable upstream tag
-        id: upstream
+      - name: Detect official stable upstream and skip existing release
+        id: plan
         env:
           REQUESTED_TAG: ${{ inputs.tag }}
-          FORCE_BUILD: ${{ inputs.force || github.event_name == 'push' }}
+          FORCE_BUILD: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/check-upstream.py --self-test
           args=()
           if [ -n "$REQUESTED_TAG" ]; then args+=(--tag "$REQUESTED_TAG"); fi
           if [ "$FORCE_BUILD" = true ]; then args+=(--force); fi
-          python3 scripts/check-upstream.py "${args[@]}"
-      - name: Skip previously verified candidate
-        id: candidate-cache
-        if: steps.upstream.outputs.build == 'true' && github.event_name == 'schedule'
-        uses: actions/cache@v4
-        with:
-          path: .upstream-watch/verified
-          key: upstream-candidate-${{ steps.upstream.outputs.commit }}-${{ github.sha }}
-      - uses: dtolnay/rust-toolchain@master
-        if: steps.upstream.outputs.build == 'true' && steps.candidate-cache.outputs.cache-hit != 'true'
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
-      - name: Rebase port and build verified upstream WASM candidate
-        if: steps.upstream.outputs.build == 'true' && steps.candidate-cache.outputs.cache-hit != 'true'
+          env -u GITHUB_OUTPUT python3 scripts/check-upstream.py "${args[@]}" > "$RUNNER_TEMP/upstream.json"
+          tag="$(jq -er .tag "$RUNNER_TEMP/upstream.json")"
+          commit="$(jq -er .commit "$RUNNER_TEMP/upstream.json")"
+          release="$tag-wasm.1"
+          build="$(jq -r .build "$RUNNER_TEMP/upstream.json")"
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$build" = true ]; then
+            published="$(curl --proto '=https' -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" | jq -er .tag_name)"
+            newer="$(python3 -c 'import re,sys; a=re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)",sys.argv[1]); b=re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)-wasm\.[0-9]+",sys.argv[2]); assert a and b; print(str(tuple(map(int,a.groups()))>tuple(map(int,b.groups()))).lower())' "$tag" "$published")"
+            if [ "$newer" != true ]; then build=false; fi
+          fi
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$build" = true ]; then
+            code="$(curl --proto '=https' -sSL -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$release")"
+            case "$code" in 200) build=false;; 404) publish=true;; *) exit 1;; esac
+          fi
+          printf 'tag=%s\ncommit=%s\nbuild=%s\npublish=%s\n' "$tag" "$commit" "$build" "$publish" >> "$GITHUB_OUTPUT"
+      - name: Install exact tools
+        if: steps.plan.outputs.build == 'true'
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --target wasm32-unknown-unknown
+          archive=wasm-bindgen-0.2.127-x86_64-unknown-linux-musl.tar.gz
+          curl --proto '=https' --tlsv1.2 -fLSs --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.127/$archive" -o "$RUNNER_TEMP/$archive"
+          printf '61d4a7dc85acfa0d2354ccc0b8361928c7e52a746d17f28ebaa795ed3dc1614a  %s\n' "$RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" --strip-components=1 -C "$HOME/.cargo/bin" "wasm-bindgen-0.2.127-x86_64-unknown-linux-musl/wasm-bindgen"
+      - name: Rebase current q50 port, rebuild, require compatible JS and test actual dictionary
+        if: steps.plan.outputs.build == 'true'
         env:
-          TAG: ${{ steps.upstream.outputs.tag }}
-          COMMIT: ${{ steps.upstream.outputs.commit }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
         run: |
-          mkdir -p .upstream-watch
           set -o pipefail
-          scripts/build-upstream-candidate.sh "$TAG" "$COMMIT" .upstream-watch/candidate 2>&1 | tee .upstream-watch/build.log
-      - name: Upload candidate runtime and build log
-        if: steps.upstream.outputs.build == 'true' && steps.candidate-cache.outputs.cache-hit != 'true' && always()
-        uses: actions/upload-artifact@v4
+          scripts/build-upstream-candidate.sh "$TAG" "$COMMIT" "$RUNNER_TEMP/candidate" 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.plan.outputs.build == 'true' && always()
         with:
-          name: haqumei-${{ steps.upstream.outputs.tag }}-candidate
+          name: q50-candidate
           path: |
-            .upstream-watch/candidate/
-            .upstream-watch/build.log
+            ${{ runner.temp }}/candidate/
+            ${{ runner.temp }}/build.log
           if-no-files-found: warn
-          include-hidden-files: true
-          retention-days: 30
-      - name: Mark verified candidate
-        if: steps.upstream.outputs.build == 'true' && steps.candidate-cache.outputs.cache-hit != 'true'
+  release:
+    if: github.repository == 'philMorel/haqumei-wasm' && needs.candidate.outputs.publish == 'true'
+    needs: candidate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: q50-candidate
+          path: verified
+      - name: Publish the same compatible candidate under its actual upstream version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.candidate.outputs.tag }}
         run: |
-          mkdir -p .upstream-watch
-          printf "%s\n" "${{ steps.upstream.outputs.commit }}" > .upstream-watch/verified
-      - name: No new upstream version
-        if: steps.upstream.outputs.build != 'true'
-        run: echo "Latest stable upstream ${{ steps.upstream.outputs.tag }} matches or predates pinned ${{ steps.upstream.outputs.pinned }}."
+          cd verified/candidate
+          sha256sum -c SHA256SUMS
+          test "$(jq -er .portVersion manifest.json)" = "${TAG#v}-wasm.1"
+          dictionary="$(jq -er .dictionary.filename manifest.json)"
+          gh release create "$TAG-wasm.1" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "$TAG-wasm.1" --notes "Automatically built from the official stable upstream, with compatible q50 browser JS and completed runtime smoke tests." haqumei_dynamic_wasm_bg.wasm haqumei_dynamic_wasm.js "$dictionary" manifest.json SHA256SUMS Cargo.lock upstream-metadata.json haqumei_wasm.d.ts haqumei_wasm_bg.wasm.d.ts LICENSE LICENSE-pyopenjtalk.txt LICENSE-kanalizer.txt COPYING-dictionary.txt

@@ -16,7 +16,16 @@ Run scripts/package-q50-release.sh FRESH_WORK FRESH_OUTPUT. CI verifies
 the exact reviewed JS and WASM hashes, original dictionary and actual
 runtime smoke tests. A matching version tag publishes the same verified
 CI artifact; old or incompatible ordinary runtime assets are never
-substituted. The fork's existing default branch/upstream-candidate watch
-remain independent.
+substituted. The default-branch upstream watch uses this same dynamic port.
 
-The manifest's Kanalizer weights/source fields describe the provenance of FP32 weights already compiled into the runtime. They are not a separate consumer download.
+The default-branch upstream watch compares official stable version tags,
+rebases this same dynamic q50 port, verifies the actual official model and
+dictionary metadata, and exercises the runtime. A scheduled successful
+new-version candidate is published only when its generated JS remains
+byte-compatible with the consumer; an incompatible patch, model/provenance
+change or smoke failure creates no release. Manual candidate tests never
+publish. The first reviewed 0.12.5-wasm.2 release remains an immutable artifact.
+
+Automatic publishing compares the candidate's upstream semantic version against the actual newest public release; equal or older upstream versions are never promoted. The candidate smoke and JS compatibility checks are not a claim that an untested future model has identical full-corpus accuracy.
+
+The manifest's Kanalizer weights/source fields describe the FP32 weights compiled into the runtime; they are not a separate consumer download.
