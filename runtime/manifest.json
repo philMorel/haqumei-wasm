@@ -1,13 +1,13 @@
 {
-  "portVersion": "0.12.5-wasm.1",
+  "portVersion": "0.12.5-wasm.2",
   "haqumeiVersion": "0.12.5",
   "haqumeiCommit": "8ace4614dbe0a4497f23456029d80fabad6f9eaa",
   "dictionaryDate": "2026-12-24",
   "dictionaryArchiveSha256": "31c43341f2fa2b9747c00abb5133f4bd24d5a28bfc0042d64b24e1b7cce8c929",
   "wasm": {
-    "filename": "haqumei_wasm_bg.wasm",
-    "sizeBytes": 2775785,
-    "sha256": "c5535a932c69c8ee81280744a638dcb49a0c3c2a3c9666d7c39247b77aa4a9ed"
+    "filename": "haqumei_dynamic_wasm_bg.wasm",
+    "sizeBytes": 3611538,
+    "sha256": "a4397261f96083b54f2c719eaaf0d892ecdd865c7527674fd869c9e46289ed95"
   },
   "dictionary": {
     "filename": "haqumei_dictionary_v0.12.5.bin.gz",
@@ -31,5 +31,33 @@
         "sha256": "62fd16b4f64c851d5dc352ef0d5740c5fc83ddc7c203b2b0b1fc5271969a14ce"
       }
     ]
-  }
+  },
+  "modelSources": {
+    "haqumei/yomi_model/nani_enc.onnx": "22f9a0c8219a1a1aa8452bd3b4025d6225b954ed47dd35c3125a5f4300be6df9",
+    "haqumei/yomi_model/nani_model.onnx": "750d00f008ab2444ef4b8d1e101f18c64f8cf81c6336be613fc7017d007b0644",
+    "haqumei-kanalizer/model/kanalizer_encoder.onnx": "436aea2d6515b1d9deccbc970c30aeb349a0392a8391a34aee8aa0bb5ce18264",
+    "haqumei-kanalizer/model/kanalizer_decoder_step.onnx": "0989c05b3f4867abf95638c6c6ab892a82c62d385f1b9159c728fb53b4e705c1",
+    "haqumei-kanalizer/LICENSE": "20433cbd5743a88df0696dbad29f8ead955de506f72de87b15b97e97460a26ad"
+  },
+  "kanalizer": {
+    "filename": "kanalizer-v0.12.5.weights.bin",
+    "sizeBytes": 8893788,
+    "sha256": "d0edd3e0c06d25a5a317647b58a47d974daa579c89d6dcff51487e95e5f86807",
+    "format": "HKAN1 little-endian FP32",
+    "sourceCommit": "8ace4614dbe0a4497f23456029d80fabad6f9eaa",
+    "sourceOnnxSha256": {
+      "kanalizer_encoder.onnx": "436aea2d6515b1d9deccbc970c30aeb349a0392a8391a34aee8aa0bb5ce18264",
+      "kanalizer_decoder_step.onnx": "0989c05b3f4867abf95638c6c6ab892a82c62d385f1b9159c728fb53b4e705c1"
+    },
+    "weightsManifest": "kanalizer-weights-manifest.json",
+    "weightsManifestSha256": "cab24a2f84e77bec6f710e75f8c530b232fb0fa6612e7d42e4ca2e777dd5caaa",
+    "licenseFilename": "LICENSE-kanalizer.txt",
+    "licenseSha256": "20433cbd5743a88df0696dbad29f8ead955de506f72de87b15b97e97460a26ad"
+  },
+  "glue": {
+    "filename": "haqumei_dynamic_wasm.js",
+    "sizeBytes": 82565,
+    "sha256": "47347c9c45f50f5d54c6ead9e19930defe3b48098305ab2965b0d67283670f58"
+  },
+  "yomilayPatch": "Dynamic q50 dictionary attachment and explicit WASM disposal"
 }

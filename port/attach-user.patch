@@ -1,0 +1,44 @@
+--- a/haqumei-jpreprocess-dictionary/src/mecab.rs
++++ b/haqumei-jpreprocess-dictionary/src/mecab.rs
+@@ -460,6 +460,13 @@
+         })))
+     }
+ 
++    // Private benchmark: attach compiled user bytes to existing validated base.
++    pub fn with_user_dictionary(&self, bytes: &[u8]) -> io::Result<Self> {
++        let users = vec![Lexicon::from_bytes(bytes.to_vec())?];
++        Self::from_parts(self.0.system.clone(), users, self.0.chars.clone(),
++            self.0.left_size, self.0.right_size, self.0.matrix.clone())
++    }
++
+     pub fn dictionary_dimensions(&self) -> (usize, usize, usize) {
+         (self.0.user_dictionaries.len(), self.0.left_size, self.0.right_size)
+     }
+--- a/haqumei/src/open_jtalk/dictionary.rs
++++ b/haqumei/src/open_jtalk/dictionary.rs
+@@ -74,6 +74,13 @@
+         })
+     }
+ 
++    pub fn with_user_dictionary(&self, bytes: &[u8]) -> Result<Self, HaqumeiError> {
++        let model = self.model.model.as_ref()
++            .ok_or(HaqumeiError::GlobalDictionaryNotInitialized)?
++            .with_user_dictionary(bytes)?;
++        Ok(Self { model: Arc::new(MecabModel { model: Some(model) }), dict_dir: self.dict_dir.clone() })
++    }
++
+     pub fn dictionary_dimensions(&self) -> Result<(usize, usize, usize), HaqumeiError> {
+         Ok(self.model.model.as_ref().ok_or(HaqumeiError::GlobalDictionaryNotInitialized)?.dictionary_dimensions())
+     }
+--- a/haqumei-wasm/src/lib.rs
++++ b/haqumei-wasm/src/lib.rs
+@@ -740,6 +740,9 @@
+ struct DictionaryMetadata { system_feature_count:usize,user_dictionary_count:usize,left_size:usize,right_size:usize }
+ #[wasm_bindgen(js_class = Dictionary)]
+ impl JsDictionary {
++    pub fn with_user_dictionary(&self, bytes: &[u8])->Result<JsDictionary,JsValue>{
++        Ok(Self{inner:self.inner.with_user_dictionary(bytes).map_err(js_err)?})
++    }
+     pub fn without_user_dictionaries(&self)->Result<JsDictionary,JsValue>{
+         Ok(Self{inner:self.inner.without_user_dictionaries().map_err(js_err)?})
+     }

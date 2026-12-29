@@ -1,45 +1,8 @@
---- a/vendor/vibrato-rkyv/src/tokenizer.rs
-+++ b/vendor/vibrato-rkyv/src/tokenizer.rs
-@@ -178,6 +178,26 @@
-             Dictionary::Archived(archived_dict) => DictionaryInnerRef::Archived(archived_dict),
-             Dictionary::Owned { dict, .. } => DictionaryInnerRef::Owned(dict),
-         }
-+    }
-+
-+    /// Returns the number of raw system-lexicon feature records.
-+    pub fn system_feature_count(&self) -> usize {
-+        self.dict.system_feature_count()
-+    }
-+
-+    /// Returns one raw system-lexicon feature record by word id.
-+    pub fn system_feature_at(&self, index: usize) -> Option<&str> {
-+        self.dict.system_feature_at(index)
-+    }
-+
-+    /// Returns raw feature records whose dictionary surface exactly matches `surface`.
-+    pub fn system_surface_features(&self, surface: &str) -> Vec<&str> {
-+        self.dict.system_surface_features(surface)
-+    }
-+
-+    /// Returns a stable system word id for an exact dictionary surface.
-+    pub fn system_surface_id(&self, surface: &str) -> Option<u32> {
-+        self.dict.system_surface_id(surface)
-     }
- 
-     /// Creates a new worker.
---- a/vendor/vibrato-rkyv/src/errors.rs
-+++ b/vendor/vibrato-rkyv/src/errors.rs
-@@ -78,6 +78,7 @@
-     RkyvError(#[from] rkyv::rancor::Error),
- 
-     /// The error variant for [`tempfile::PathPersistError`](tempfile::PathPersistError).
-+    #[cfg(not(target_arch = "wasm32"))]
-     #[error(transparent)]
-     #[cfg(not(target_family = "wasm"))]
-     PathPersist(#[from] tempfile::PersistError),
+diff --git a/vendor/vibrato-rkyv/src/dictionary.rs b/vendor/vibrato-rkyv/src/dictionary.rs
+index f4d1d04f22b64f0e884f390c96ec9f14ba4c4099..ee285fd52c91764d61cdb863751576a113e0f839 100644
 --- a/vendor/vibrato-rkyv/src/dictionary.rs
 +++ b/vendor/vibrato-rkyv/src/dictionary.rs
-@@ -65,6 +65,20 @@
+@@ -65,6 +65,20 @@ const RKYV_ALIGNMENT: usize = 16;
  const PADDING_LEN: usize = (RKYV_ALIGNMENT - (MODEL_MAGIC_LEN % RKYV_ALIGNMENT)) % RKYV_ALIGNMENT;
  const DATA_START: usize = MODEL_MAGIC_LEN + PADDING_LEN;
  
@@ -60,14 +23,10 @@
  /// Prefix of magic bytes for legacy bincode-based models.
  pub const LEGACY_MODEL_MAGIC_PREFIX: &[u8] = b"VibratoTokenizer 0.";
  
-@@ -206,6 +220,40 @@
-             && let Err(e) = handle.join()
-         {
-             log::error!("[vibrato-rkyv] Background caching thread panicked: {:?}", e);
-+        }
-+    }
-+}
-+
+@@ -210,6 +224,40 @@ impl Drop for Dictionary {
+     }
+ }
+ 
 +impl Dictionary {
 +    /// Returns the number of feature records in the system lexicon.
 +    pub fn system_feature_count(&self) -> usize {
@@ -98,15 +57,17 @@
 +        match self {
 +            Self::Archived(dict) => dict.system_lexicon().surface_id(surface),
 +            Self::Owned { dict, .. } => dict.system_lexicon().surface_id(surface),
-         }
-     }
- }
-@@ -774,6 +822,28 @@
-             _buffer: DictBuffer::Mmap(mmap),
-             data,
-         }))
++        }
 +    }
++}
 +
+ impl DictionaryInner {
+     /// Gets the reference to the system lexicon.
+     #[inline(always)]
+@@ -776,6 +824,28 @@ impl Dictionary {
+         }))
+     }
+ 
 +    /// Takes ownership of a complete serialized dictionary already held in aligned storage.
 +    pub fn from_aligned_bytes(bytes: AlignedDictionaryBytes) -> Result<Self> {
 +        if bytes.0.len() < DATA_START {
@@ -127,10 +88,12 @@
 +        })?;
 +        let data: &'static ArchivedDictionaryInner = unsafe { &*(archived as *const _) };
 +        Ok(Self::Archived(ArchivedDictionary { _buffer: DictBuffer::Aligned(bytes.0), data }))
-     }
- 
++    }
++
      /// Creates a dictionary from a byte slice by loading all data into a heap buffer.
-@@ -1408,6 +1478,7 @@
+     ///
+     /// This function copies the data into an aligned buffer for `rkyv` deserialization.
+@@ -1408,6 +1478,7 @@ impl Dictionary {
      }
  }
  
@@ -138,25 +101,14 @@
  #[inline(always)]
  #[cfg(not(target_family = "wasm"))]
  pub(crate) fn compute_metadata_hash(meta: &Metadata) -> String {
---- a/vendor/vibrato-rkyv/src/lib.rs
-+++ b/vendor/vibrato-rkyv/src/lib.rs
-@@ -74,7 +74,7 @@
- #[cfg(test)]
- mod tests;
- 
--pub use dictionary::{CacheStrategy, Dictionary, LoadMode, SystemDictionaryBuilder};
-+pub use dictionary::{AlignedDictionaryBytes, CacheStrategy, Dictionary, LoadMode, SystemDictionaryBuilder};
- pub use tokenizer::Tokenizer;
- 
- /// Version number of this library.
+diff --git a/vendor/vibrato-rkyv/src/dictionary/lexicon.rs b/vendor/vibrato-rkyv/src/dictionary/lexicon.rs
+index 428480a86fe7db90266a40cbe3dda2c08c694d02..09004288e46ede1027ec5c4c4d755a6fd78e31e9 100644
 --- a/vendor/vibrato-rkyv/src/dictionary/lexicon.rs
 +++ b/vendor/vibrato-rkyv/src/dictionary/lexicon.rs
-@@ -62,6 +62,33 @@
-     pub fn word_feature(&self, word_idx: WordIdx) -> &str {
-         debug_assert_eq!(word_idx.lex_type, self.lex_type);
+@@ -64,6 +64,33 @@ impl Lexicon {
          self.features.get(usize::from_u32(word_idx.word_id))
-+    }
-+
+     }
+ 
 +    #[inline(always)]
 +    pub fn feature_count(&self) -> usize {
 +        self.features.len()
@@ -182,10 +134,12 @@
 +        self.common_prefix_iterator(&input)
 +            .find(|m| m.end_char == end)
 +            .map(|m| m.word_idx.word_id)
-     }
- 
++    }
++
      /// Checks if left/right-ids are valid with connector.
-@@ -270,6 +297,33 @@
+     pub fn verify<C>(&self, conn: &C) -> bool
+     where
+@@ -270,6 +297,33 @@ impl ArchivedLexicon {
          debug_assert_eq!(word_idx.lex_type, self.lex_type);
          self.features.get(usize::from_u32(word_idx.word_id))
      }
@@ -219,9 +173,11 @@
  }
  
  #[cfg(feature = "legacy")]
+diff --git a/vendor/vibrato-rkyv/src/dictionary/lexicon/feature.rs b/vendor/vibrato-rkyv/src/dictionary/lexicon/feature.rs
+index 9ec482219cb9639345c1dc28a7e42a8cb03b4fb9..129f17e4071e0726b8b9ef7fbc1d1cc8eceddfb8 100644
 --- a/vendor/vibrato-rkyv/src/dictionary/lexicon/feature.rs
 +++ b/vendor/vibrato-rkyv/src/dictionary/lexicon/feature.rs
-@@ -23,12 +23,22 @@
+@@ -23,6 +23,11 @@ impl WordFeatures {
      pub fn get(&self, word_id: usize) -> &str {
          &self.features[word_id]
      }
@@ -233,14 +189,71 @@
  }
  
  impl ArchivedWordFeatures {
-     #[inline(always)]
+@@ -30,6 +35,11 @@ impl ArchivedWordFeatures {
      pub fn get(&self, word_id: usize) -> &str {
          &self.features[word_id]
-+    }
+     }
 +
 +    #[inline(always)]
 +    pub fn len(&self) -> usize {
 +        self.features.len()
-     }
++    }
  }
  
+ #[cfg(feature = "legacy")]
+diff --git a/vendor/vibrato-rkyv/src/errors.rs b/vendor/vibrato-rkyv/src/errors.rs
+index 060d7d266469c319afa6ca37131ac036e4c5adf2..4bcd83ebf10337ce5331e86fe46d6aaa92d23938 100644
+--- a/vendor/vibrato-rkyv/src/errors.rs
++++ b/vendor/vibrato-rkyv/src/errors.rs
+@@ -78,6 +78,7 @@ pub enum VibratoError {
+     RkyvError(#[from] rkyv::rancor::Error),
+ 
+     /// The error variant for [`tempfile::PathPersistError`](tempfile::PathPersistError).
++    #[cfg(not(target_arch = "wasm32"))]
+     #[error(transparent)]
+     #[cfg(not(target_family = "wasm"))]
+     PathPersist(#[from] tempfile::PersistError),
+diff --git a/vendor/vibrato-rkyv/src/lib.rs b/vendor/vibrato-rkyv/src/lib.rs
+index 4ab0ea868fb40fb60ec49251fc40b78187262c68..1d11ddb1dd581f03532f94240f1cd10b61d9617b 100644
+--- a/vendor/vibrato-rkyv/src/lib.rs
++++ b/vendor/vibrato-rkyv/src/lib.rs
+@@ -74,7 +74,7 @@ mod test_utils;
+ #[cfg(test)]
+ mod tests;
+ 
+-pub use dictionary::{CacheStrategy, Dictionary, LoadMode, SystemDictionaryBuilder};
++pub use dictionary::{AlignedDictionaryBytes, CacheStrategy, Dictionary, LoadMode, SystemDictionaryBuilder};
+ pub use tokenizer::Tokenizer;
+ 
+ /// Version number of this library.
+diff --git a/vendor/vibrato-rkyv/src/tokenizer.rs b/vendor/vibrato-rkyv/src/tokenizer.rs
+index 7524fda3f9e096b17dbd943c757da941d22de745..6d10f75b75206f318d9ff2af57fa3cfd05083d77 100644
+--- a/vendor/vibrato-rkyv/src/tokenizer.rs
++++ b/vendor/vibrato-rkyv/src/tokenizer.rs
+@@ -180,6 +180,26 @@ impl Tokenizer {
+         }
+     }
+ 
++    /// Returns the number of raw system-lexicon feature records.
++    pub fn system_feature_count(&self) -> usize {
++        self.dict.system_feature_count()
++    }
++
++    /// Returns one raw system-lexicon feature record by word id.
++    pub fn system_feature_at(&self, index: usize) -> Option<&str> {
++        self.dict.system_feature_at(index)
++    }
++
++    /// Returns raw feature records whose dictionary surface exactly matches `surface`.
++    pub fn system_surface_features(&self, surface: &str) -> Vec<&str> {
++        self.dict.system_surface_features(surface)
++    }
++
++    /// Returns a stable system word id for an exact dictionary surface.
++    pub fn system_surface_id(&self, surface: &str) -> Option<u32> {
++        self.dict.system_surface_id(surface)
++    }
++
+     /// Creates a new worker.
+     pub fn new_worker(&self) -> Worker {
+         Worker::new(self.clone())

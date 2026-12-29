@@ -1,16 +1,26 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 6c98cb6..ca5af5b 100644
+index 6c98cb60165a4df69288d2ecddd6673b04261fcf..6db46d7525d8bb1e4b270d79073c508e5018f007 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -967,6 +967,16 @@ dependencies = [
+@@ -818,6 +818,7 @@ dependencies = [
+  "unicode-normalization",
+  "unicode-segmentation",
+  "walkdir 3.1.1",
++ "wasm-bindgen",
+  "zstd",
+ ]
+ 
+@@ -967,6 +968,18 @@ dependencies = [
   "pyo3",
  ]
  
 +[[package]]
 +name = "haqumei-wasm"
-+version = "0.12.5-wasm.1"
++version = "0.12.5-wasm.2"
 +dependencies = [
 + "haqumei",
++ "haqumei-jpreprocess-dictionary",
++ "js-sys",
 + "serde",
 + "serde-wasm-bindgen",
 + "wasm-bindgen",
@@ -19,7 +29,7 @@ index 6c98cb6..ca5af5b 100644
  [[package]]
  name = "hashbrown"
  version = "0.15.5"
-@@ -2332,6 +2342,17 @@ dependencies = [
+@@ -2332,6 +2345,17 @@ dependencies = [
   "serde_derive",
  ]
  
@@ -37,7 +47,7 @@ index 6c98cb6..ca5af5b 100644
  [[package]]
  name = "serde_core"
  version = "1.0.230"
-@@ -2813,8 +2834,6 @@ dependencies = [
+@@ -2813,8 +2837,6 @@ dependencies = [
  [[package]]
  name = "vibrato-rkyv"
  version = "0.7.20"
@@ -47,7 +57,7 @@ index 6c98cb6..ca5af5b 100644
   "bumpalo",
   "crawdad-rkyv",
 diff --git a/Cargo.toml b/Cargo.toml
-index e6e5da0..f6183b7 100644
+index e6e5da0756962c19a36be4d6f972972f3b4f8e2b..f6183b791723b2032dc59f79bef3ec2ab1cca223 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -16,6 +16,7 @@ members = [
@@ -65,23 +75,69 @@ index e6e5da0..f6183b7 100644
 +
 +[patch.crates-io]
 +vibrato-rkyv = { path = "vendor/vibrato-rkyv" }
+diff --git a/haqumei-jpreprocess-dictionary/Cargo.toml b/haqumei-jpreprocess-dictionary/Cargo.toml
+index 921898421fc148cef4d7615cc88a16c28f2111e2..be5bbfd50d3d2e14933ab0529b733c63f7374c76 100644
+--- a/haqumei-jpreprocess-dictionary/Cargo.toml
++++ b/haqumei-jpreprocess-dictionary/Cargo.toml
+@@ -17,6 +17,7 @@ all-features = true
+ rustdoc-args = ["--cfg", "docsrs"]
+ 
+ [features]
++compiler-memory = []
+ default = ["compiler"]
+ compiler = ["dep:tempfile"]
+ binary = ["dep:clap", "compiler"]
 diff --git a/haqumei-jpreprocess-dictionary/src/lib.rs b/haqumei-jpreprocess-dictionary/src/lib.rs
-index 217a13c..d521913 100644
+index 217a13c478f4ce82e2cae15a149654b5a8ccd3ac..8d9ac8b2f3be983711e17984293ae9015a648a22 100644
 --- a/haqumei-jpreprocess-dictionary/src/lib.rs
 +++ b/haqumei-jpreprocess-dictionary/src/lib.rs
-@@ -1,5 +1,7 @@
+@@ -1,6 +1,8 @@
  //! Haqumei と共通の辞書コンパイラーと形態素解析器です。
  
 +pub use vibrato::AlignedDictionaryBytes;
 +
  pub mod mecab;
- #[cfg(feature = "compiler")]
+-#[cfg(feature = "compiler")]
++#[cfg(any(feature = "compiler", feature = "compiler-memory"))]
  pub mod mecab_compile;
+ pub mod tokenizer;
 diff --git a/haqumei-jpreprocess-dictionary/src/mecab.rs b/haqumei-jpreprocess-dictionary/src/mecab.rs
-index d185676..b9d02a6 100644
+index d185676017d99fe788dd9c24eeebac59e5b3f336..36859f59a6476b4e5d356adf2dc147080b4c0160 100644
 --- a/haqumei-jpreprocess-dictionary/src/mecab.rs
 +++ b/haqumei-jpreprocess-dictionary/src/mecab.rs
-@@ -397,6 +397,19 @@ impl Model {
+@@ -16,6 +16,14 @@ pub fn write_system_dictionary(directory: &Path, output: &Path) -> io::Result<()
+     backend::write_system_dictionary(directory, output)
+ }
+ 
++/// Build the same Haqumei system dictionary as the file compiler from supplied blobs.
++#[cfg(any(feature = "compiler",feature = "compiler-memory"))]
++pub fn system_dictionary_from_bytes(
++    system:Vec<u8>,unknown:Vec<u8>,chars:&[u8],matrix:&[u8]
++)->io::Result<Vec<u8>>{
++    backend::system_dictionary_from_bytes(system,unknown,chars,matrix)
++}
++
+ fn invalid(message: &str) -> io::Error {
+     io::Error::new(io::ErrorKind::InvalidData, message)
+ }
+@@ -189,14 +197,14 @@ impl CharInfo {
+     fn category(self) -> usize {
+         ((self.0 >> 18) & 0xff) as usize
+     }
+-    #[cfg(feature = "compiler")]
++    #[cfg(any(feature = "compiler",feature = "compiler-memory"))]
+     fn length(self) -> usize {
+         ((self.0 >> 26) & 0xf) as usize
+     }
+     fn group(self) -> bool {
+         self.0 & (1 << 30) != 0
+     }
+-    #[cfg(feature = "compiler")]
++    #[cfg(any(feature = "compiler",feature = "compiler-memory"))]
+     fn invoke(self) -> bool {
+         self.0 & (1 << 31) != 0
+     }
+@@ -397,6 +405,29 @@ impl Model {
          )
      }
  
@@ -91,20 +147,50 @@ index d185676..b9d02a6 100644
 +
 +    /// Retains the aligned, validated system dictionary owned by the streaming browser loader.
 +    pub fn from_aligned_binary_blobs(system: crate::AlignedDictionaryBytes, characters: &[u8], matrix: &[u8]) -> io::Result<Self> {
++        Self::from_aligned_binary_blobs_with_user_dictionaries(system, characters, matrix, &[])
++    }
++
++    /// Streaming WASM path: take ownership of the sole aligned system allocation,
++    /// combine only the supplied user .dic bytes in the official tokenizer lattice.
++    pub fn from_aligned_binary_blobs_with_user_dictionaries(system: crate::AlignedDictionaryBytes, characters: &[u8], matrix: &[u8], user_dictionaries: &[&[u8]]) -> io::Result<Self> {
++        if user_dictionaries.len() >= 255 {
++            return Err(invalid("ユーザー辞書は 254 個まで指定できます"));
++        }
 +        let dictionary = vibrato::Dictionary::from_aligned_bytes(system).map_err(io::Error::other)?;
 +        let system = Self::tokenizer_from(dictionary)?;
++        let users = user_dictionaries.iter().map(|bytes| Lexicon::from_bytes(bytes.to_vec())).collect::<io::Result<Vec<_>>>()?;
 +        let (_, chars) = parse_characters(characters)?;
 +        let (left_size, right_size, matrix) = parse_matrix(matrix)?;
-+        Self::from_parts(SystemDictionary::Memory(system), Vec::new(), chars, left_size, right_size, matrix)
++        Self::from_parts(SystemDictionary::Memory(system), users, chars, left_size, right_size, matrix)
 +    }
 +
      fn from_parts(
          system: SystemDictionary,
          users: Vec<Lexicon>,
+@@ -429,6 +460,10 @@ impl Model {
+         })))
+     }
+ 
++    pub fn dictionary_dimensions(&self) -> (usize, usize, usize) {
++        (self.0.user_dictionaries.len(), self.0.left_size, self.0.right_size)
++    }
++
+     /// システム辞書を共有し、ユーザー辞書を指定していない解析器を返します。
+     pub fn without_user_dictionaries(&self) -> io::Result<Self> {
+         if self.0.user_dictionaries.is_empty() {
 diff --git a/haqumei-jpreprocess-dictionary/src/mecab/backend.rs b/haqumei-jpreprocess-dictionary/src/mecab/backend.rs
-index 85a46fc..5666f20 100644
+index 85a46fc30ecafb0efb80fef9ec4fc9336bead836..967684ed958f234b92571e1c70a5a5a78486ed25 100644
 --- a/haqumei-jpreprocess-dictionary/src/mecab/backend.rs
 +++ b/haqumei-jpreprocess-dictionary/src/mecab/backend.rs
+@@ -1,6 +1,6 @@
+ use super::{Analysis, Lexicon, Model, Node, SystemDictionary, invalid};
+-#[cfg(feature = "compiler")]
+-use super::{read_characters, read_matrix};
++#[cfg(any(feature = "compiler", feature = "compiler-memory"))]
++use super::{parse_characters, parse_matrix};
+ use std::{
+     fmt,
+     io::{self, Write},
 @@ -103,9 +103,17 @@ impl Model {
      fn make_tokenizer(&self) -> io::Result<SharedTokenizer> {
          let base = match &self.0.system {
@@ -135,7 +221,7 @@ index 85a46fc..5666f20 100644
          Ok(SharedTokenizer(Arc::new(
              vibrato::Tokenizer::new(dict)
                  .prefer_dictionary_on_tie(true)
-@@ -133,15 +141,15 @@ impl Model {
+@@ -133,37 +141,52 @@ impl Model {
          )))
      }
  
@@ -159,11 +245,442 @@ index 85a46fc..5666f20 100644
      }
  }
  
+ #[cfg(feature = "compiler")]
+ pub(super) fn write_system_dictionary(
+-    directory: &std::path::Path,
+-    path: &std::path::Path,
++    directory: &std::path::Path, path: &std::path::Path,
+ ) -> io::Result<()> {
+     use std::{fs, path::Path};
+-    let system = Lexicon::open(&directory.join("sys.dic"))?;
++    let bytes = system_dictionary_from_bytes(
++        fs::read(directory.join("sys.dic"))?, fs::read(directory.join("unk.dic"))?,
++        &fs::read(directory.join("char.bin"))?, &fs::read(directory.join("matrix.bin"))?,
++    )?;
++    let parent = path.parent().unwrap_or_else(|| Path::new("."));
++    fs::create_dir_all(parent)?;
++    let mut file = tempfile::NamedTempFile::new_in(parent)?;
++    file.write_all(&bytes)?;
++    file.persist(path).map_err(io::Error::other)?;
++    Ok(())
++}
++
++#[cfg(any(feature = "compiler",feature = "compiler-memory"))]
++pub(super) fn system_dictionary_from_bytes(
++    system_bytes:Vec<u8>,unknown_bytes:Vec<u8>,char_bytes:&[u8],matrix_bytes:&[u8]
++)->io::Result<Vec<u8>>{
++    let system=Lexicon::from_bytes(system_bytes)?;
++    let unknown=Lexicon::from_bytes(unknown_bytes)?;
+     if system.kind != 0 {
+         return Err(invalid("システム辞書の種類が不正です"));
+     }
+-    let unknown = Lexicon::open(&directory.join("unk.dic"))?;
+     if unknown.kind != 2
+         || unknown.left_size != system.left_size
+         || unknown.right_size != system.right_size
+     {
+         return Err(invalid("未知語辞書がシステム辞書と互換ではありません"));
+     }
+-    let (category_names, char_infos) = read_characters(&directory.join("char.bin"))?;
+-    let (left_size, right_size, costs) = read_matrix(&directory.join("matrix.bin"))?;
++    let (category_names, char_infos) = parse_characters(char_bytes)?;
++    let (left_size, right_size, costs) = parse_matrix(matrix_bytes)?;
+     if left_size != system.left_size || right_size != system.right_size {
+         return Err(invalid("接続行列と辞書の文脈 ID の範囲が一致しません"));
+     }
+@@ -226,12 +249,7 @@ pub(super) fn write_system_dictionary(
+     .map_err(io::Error::other)?;
+     let mut bytes = Vec::new();
+     dictionary.write(&mut bytes).map_err(io::Error::other)?;
+-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+-    fs::create_dir_all(parent)?;
+-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+-    file.write_all(&bytes)?;
+-    file.persist(path).map_err(io::Error::other)?;
+-    Ok(())
++    Ok(bytes)
+ }
+ 
+ impl Worker {
+diff --git a/haqumei-jpreprocess-dictionary/src/mecab_compile.rs b/haqumei-jpreprocess-dictionary/src/mecab_compile.rs
+index 83a815102ce716f07a3db5c8e1323bffe48221be..6b6e81eb7e1d3f3d34205ff904d9f982b6fa5558 100644
+--- a/haqumei-jpreprocess-dictionary/src/mecab_compile.rs
++++ b/haqumei-jpreprocess-dictionary/src/mecab_compile.rs
+@@ -18,6 +18,23 @@ fn number<T: std::str::FromStr>(s: &str) -> io::Result<T> {
+         .map_err(|_| invalid(format!("数値が不正です: {s}")))
+ }
+ 
++trait InputFiles {
++    fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
++    fn is_file(&self, path: &Path) -> bool;
++}
++struct NativeFiles;
++impl InputFiles for NativeFiles {
++    fn read(&self,path:&Path)->io::Result<Vec<u8>> { fs::read(path) }
++    fn is_file(&self,path:&Path)->bool { path.is_file() }
++}
++struct MemoryFiles<'a>(&'a HashMap<PathBuf,Vec<u8>>);
++impl InputFiles for MemoryFiles<'_> {
++    fn read(&self,path:&Path)->io::Result<Vec<u8>> {
++        self.0.get(path).cloned().ok_or_else(||io::Error::new(io::ErrorKind::NotFound,format!("辞書ファイルがありません: {}",path.display())))
++    }
++    fn is_file(&self,path:&Path)->bool { self.0.contains_key(path) }
++}
++
+ #[derive(Clone)]
+ struct Charset {
+     name: String,
+@@ -62,7 +79,10 @@ impl Charset {
+     }
+ 
+     fn read(&self, path: &Path) -> io::Result<String> {
+-        Ok(self.decode(&fs::read(path)?)?.into_owned())
++        self.read_from(&NativeFiles,path)
++    }
++    fn read_from(&self, files:&dyn InputFiles, path:&Path)->io::Result<String>{
++        Ok(self.decode(&files.read(path)?)?.into_owned())
+     }
+ 
+     fn header(&self) -> [u8; 32] {
+@@ -80,9 +100,12 @@ struct Charsets {
+ 
+ impl Charsets {
+     fn new(directory: &Path, input: &str, output: &str) -> io::Result<Self> {
++        Self::new_from(&NativeFiles,directory,input,output)
++    }
++    fn new_from(files:&dyn InputFiles,directory:&Path,input:&str,output:&str)->io::Result<Self>{
+         let input = Charset::new(input)?;
+         let output = Charset::new(output)?;
+-        let config = match fs::read(directory.join("dicrc")) {
++        let config = match files.read(&directory.join("dicrc")) {
+             Ok(bytes) => String::from_utf8_lossy(&bytes)
+                 .lines()
+                 .filter_map(|line| line.split_once('='))
+@@ -117,12 +140,14 @@ pub struct BuildOptions {
+ }
+ 
+ /// CSV と定義ファイルから MeCab 互換のシステム辞書を構築します。
++#[cfg(feature="compiler")]
+ pub fn build_system(input: &Path, output: &Path, options: &BuildOptions) -> io::Result<()> {
+     build_system_with_charsets(input, output, options, "utf-8", "utf-8")
+ }
+ 
+ /// 入力 CSV と出力辞書の文字コードを指定して、システム辞書を構築します。
+ /// UTF-8、EUC-JP、Shift_JIS と、それぞれの別名を受け付けます。
++#[cfg(feature="compiler")]
+ pub fn build_system_with_charsets(
+     input: &Path,
+     output: &Path,
+@@ -242,8 +267,11 @@ pub fn build_user_with_model_and_charsets(
+ }
+ 
+ fn matrix_sizes(input: &Path) -> io::Result<(u16, u16)> {
+-    if input.join("matrix.def").is_file() {
+-        let text = fs::read_to_string(input.join("matrix.def"))?;
++    matrix_sizes_from(&NativeFiles,input)
++}
++fn matrix_sizes_from(files:&dyn InputFiles,input:&Path)->io::Result<(u16,u16)>{
++    if files.is_file(&input.join("matrix.def")) {
++        let text=String::from_utf8(files.read(&input.join("matrix.def"))?).map_err(io::Error::other)?;
+         let mut fields = text.split_whitespace();
+         Ok((
+             number(
+@@ -258,7 +286,7 @@ fn matrix_sizes(input: &Path) -> io::Result<(u16, u16)> {
+             )?,
+         ))
+     } else {
+-        let bytes = fs::read(input.join("matrix.bin"))?;
++        let bytes = files.read(&input.join("matrix.bin"))?;
+         let header = bytes
+             .get(..4)
+             .ok_or_else(|| invalid("matrix.bin が短すぎます"))?;
+@@ -269,12 +297,14 @@ fn matrix_sizes(input: &Path) -> io::Result<(u16, u16)> {
+     }
+ }
+ 
+-fn build_matrix(input: &Path, output: &Path, (left, right): (u16, u16)) -> io::Result<()> {
+-    if !input.join("matrix.def").is_file() {
+-        fs::copy(input.join("matrix.bin"), output)?;
+-        return Ok(());
++fn build_matrix(input: &Path, output: &Path, sizes:(u16,u16)) -> io::Result<()> {
++    fs::write(output,matrix_bytes_from(&NativeFiles,input,sizes)?)
++}
++fn matrix_bytes_from(files:&dyn InputFiles,input:&Path,(left,right):(u16,u16))->io::Result<Vec<u8>>{
++    if !files.is_file(&input.join("matrix.def")) {
++        return files.read(&input.join("matrix.bin"));
+     }
+-    let text = fs::read_to_string(input.join("matrix.def"))?;
++    let text=String::from_utf8(files.read(&input.join("matrix.def"))?).map_err(io::Error::other)?;
+     let mut values = vec![0i16; usize::from(left) * usize::from(right)];
+     for line in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+         let fields: Vec<_> = line.split_whitespace().collect();
+@@ -294,7 +324,7 @@ fn build_matrix(input: &Path, output: &Path, (left, right): (u16, u16)) -> io::R
+     for value in values {
+         bytes.extend(value.to_le_bytes());
+     }
+-    fs::write(output, bytes)
++    Ok(bytes)
+ }
+ 
+ fn build_characters(input: &Path, output: &Path, charset: &Charset) -> io::Result<()> {
+@@ -302,7 +332,10 @@ fn build_characters(input: &Path, output: &Path, charset: &Charset) -> io::Resul
+ }
+ 
+ fn character_bytes(input: &Path, charset: &Charset) -> io::Result<Vec<u8>> {
+-    let text = charset.read(&input.join("char.def"))?;
++    character_bytes_from(&NativeFiles,input,charset)
++}
++fn character_bytes_from(files:&dyn InputFiles,input:&Path,charset:&Charset)->io::Result<Vec<u8>>{
++    let text = charset.read_from(files,&input.join("char.def"))?;
+     let mut categories = Vec::<(String, u32)>::new();
+     let mut ranges = Vec::new();
+     for line in text.lines() {
+@@ -426,12 +459,12 @@ fn expand_rewrite(template: &str, fields: &[&str]) -> io::Result<String> {
+ }
+ 
+ fn rewrite_feature(
+-    input: &Path,
++    files:&dyn InputFiles, input: &Path,
+     feature: &[&str],
+     side: &str,
+     charset: &Charset,
+ ) -> io::Result<String> {
+-    let rewrite = charset.read(&input.join("rewrite.def"))?;
++    let rewrite = charset.read_from(files,&input.join("rewrite.def"))?;
+     let mut section = false;
+     for line in rewrite
+         .lines()
+@@ -460,9 +493,9 @@ fn rewrite_feature(
+     Err(invalid("文脈 ID の書き換え規則がありません"))
+ }
+ 
+-fn context_id(input: &Path, feature: &[&str], side: &str, charset: &Charset) -> io::Result<u16> {
+-    let key = rewrite_feature(input, feature, side, charset)?;
+-    for line in charset.read(&input.join(format!("{side}-id.def")))?.lines() {
++fn context_id(files:&dyn InputFiles,input: &Path, feature: &[&str], side: &str, charset: &Charset) -> io::Result<u16> {
++    let key = rewrite_feature(files,input, feature, side, charset)?;
++    for line in charset.read_from(files,&input.join(format!("{side}-id.def")))?.lines() {
+         if let Some((id, name)) = line.split_once(char::is_whitespace)
+             && name.trim() == key
+         {
+@@ -522,11 +555,23 @@ fn build_lexicon(
+     files: &[PathBuf],
+     output: &Path,
+     kind: u32,
+-    (left, right): (u16, u16),
++    sizes: (u16, u16),
+     model_path: Option<&Path>,
+     charsets: &Charsets,
+ ) -> io::Result<()> {
+-    let pos_text = match charsets.config.read(&input.join("pos-id.def")) {
++    fs::write(output,build_lexicon_bytes(&NativeFiles,input,files,kind,sizes,model_path,charsets)?)
++}
++
++fn build_lexicon_bytes(
++    source:&dyn InputFiles,
++    input:&Path,
++    files:&[PathBuf],
++    kind:u32,
++    (left,right):(u16,u16),
++    model_path:Option<&Path>,
++    charsets:&Charsets,
++)->io::Result<Vec<u8>>{
++    let pos_text = match charsets.config.read_from(source,&input.join("pos-id.def")) {
+         Ok(text) => text,
+         Err(error) if error.kind() == io::ErrorKind::NotFound => "* 1".to_owned(),
+         Err(error) => return Err(error),
+@@ -544,7 +589,7 @@ fn build_lexicon(
+     let mut model = None;
+     let mut skipped = 0;
+     for path in files {
+-        let bytes = fs::read(path)?;
++        let bytes = source.read(path)?;
+         for line in bytes.split(|byte| *byte == b'\n') {
+             let line = line.strip_suffix(b"\r").unwrap_or(line);
+             if line.is_empty() {
+@@ -583,8 +628,8 @@ fn build_lexicon(
+                         lid = l;
+                         rid = r;
+                     } else {
+-                        lid = i32::from(context_id(input, &fields, "left", &charsets.config)?);
+-                        rid = i32::from(context_id(input, &fields, "right", &charsets.config)?);
++                        lid = i32::from(context_id(source,input, &fields, "left", &charsets.config)?);
++                        rid = i32::from(context_id(source,input, &fields, "right", &charsets.config)?);
+                         ids.insert(feature.to_owned(), (lid, rid));
+                     }
+                 }
+@@ -596,10 +641,10 @@ fn build_lexicon(
+                         return Err(invalid("システム辞書と未知語辞書のコストは省略できません"));
+                     }
+                     if model.is_none() {
+-                        model = Some(CostModel::open(input, model_path, charsets)?);
++                        model = Some(CostModel::open(source,input, model_path, charsets)?);
+                     }
+                     i32::from(model.as_ref().unwrap().cost(
+-                        input,
++                        source,input,
+                         surface,
+                         &fields,
+                         &charsets.config,
+@@ -692,7 +737,7 @@ fn build_lexicon(
+         bytes.extend(token);
+     }
+     bytes.extend(features);
+-    fs::write(output, bytes)
++    Ok(bytes)
+ }
+ 
+ struct DoubleArray {
+@@ -910,11 +955,11 @@ struct CostModel {
+ }
+ 
+ impl CostModel {
+-    fn open(input: &Path, model: Option<&Path>, charsets: &Charsets) -> io::Result<Self> {
++    fn open(source:&dyn InputFiles,input: &Path, model: Option<&Path>, charsets: &Charsets) -> io::Result<Self> {
+         let model = model
+             .map(Path::to_path_buf)
+             .unwrap_or_else(|| input.join("model.bin"));
+-        let mut bytes = fs::read(model)?;
++        let mut bytes = source.read(&model)?;
+         let length = |bytes: &[u8]| {
+             bytes
+                 .get(..4)
+@@ -949,7 +994,7 @@ impl CostModel {
+         if weights.windows(2).any(|pair| pair[0].0 > pair[1].0) {
+             return Err(invalid("モデルの特徴量がハッシュ順ではありません"));
+         }
+-        let template_bytes = fs::read(input.join("feature.def"))?;
++        let template_bytes = source.read(&input.join("feature.def"))?;
+         // 元の定義ファイルには UTF-8 以外のコメントがある。特徴量の定義行だけを読む。
+         let templates = template_bytes
+             .split(|byte| *byte == b'\n')
+@@ -961,10 +1006,10 @@ impl CostModel {
+                     .map(|line| line.trim().to_owned())
+             })
+             .collect::<io::Result<Vec<_>>>()?;
+-        let chars = if input.join("char.bin").is_file() {
+-            fs::read(input.join("char.bin"))?
++        let chars = if source.is_file(&input.join("char.bin")) {
++            source.read(&input.join("char.bin"))?
+         } else {
+-            character_bytes(input, &charsets.config)?
++            character_bytes_from(source,input, &charsets.config)?
+         };
+         let names = chars
+             .get(..4)
+@@ -993,12 +1038,13 @@ impl CostModel {
+ 
+     fn cost(
+         &self,
++        source:&dyn InputFiles,
+         input: &Path,
+         surface: &str,
+         fields: &[&str],
+         config: &Charset,
+     ) -> io::Result<i16> {
+-        let rewritten = rewrite_feature(input, fields, "unigram", config)?;
++        let rewritten = rewrite_feature(source,input, fields, "unigram", config)?;
+         let record = csv::ReaderBuilder::new()
+             .has_headers(false)
+             .from_reader(rewritten.as_bytes())
+@@ -1391,3 +1437,66 @@ mod tests {
+         assert_eq!(Charset::new("utf_8").unwrap().encoding, UTF_8);
+     }
+ }
++
++
++// Browser-compatible equivalent of build_user_with_model_and_charsets. The
++// virtual input names resolve only within the supplied map; no OS filesystem.
++pub fn build_user_from_bytes(
++    files:&HashMap<PathBuf,Vec<u8>>,
++    csv_files:&[PathBuf],
++    model:Option<&Path>,
++    dictionary_charset:&str,
++    charset:&str,
++)->io::Result<Vec<u8>>{
++    let input=Path::new("");
++    let source=MemoryFiles(files);
++    let charsets=Charsets::new_from(&source,input,dictionary_charset,charset)?;
++    build_lexicon_bytes(&source,input,csv_files,1,matrix_sizes_from(&source,input)?,model,&charsets)
++}
++
++/// Browser system dictionary compiler. Same parsers, builder and flags as the
++/// native compiler. Existing compiled outputs allow incremental flag-based builds.
++pub fn build_system_from_bytes(
++    files:&HashMap<PathBuf,Vec<u8>>, mut output:HashMap<String,Vec<u8>>,
++    options:&BuildOptions,dictionary_charset:&str,charset:&str,
++)->io::Result<HashMap<String,Vec<u8>>>{
++    let input=Path::new("");
++    let source=MemoryFiles(files);
++    let charsets=Charsets::new_from(&source,input,dictionary_charset,charset)?;
++    let all=!(options.unknown||options.charcategory||options.sysdic||options.matrix||options.model);
++    let sizes=if all||options.unknown||options.sysdic||options.matrix{matrix_sizes_from(&source,input)?}else{(1,1)};
++    if all||options.charcategory||options.unknown{
++        output.insert("char.bin".into(),character_bytes_from(&source,input,&charsets.config)?);
++    }
++    if all||options.matrix{
++        output.insert("matrix.bin".into(),matrix_bytes_from(&source,input,sizes)?);
++    }
++    if (all||options.model)&&source.is_file(&input.join("model.def")){
++        output.insert("model.bin".into(),encode_model(&source.read(&input.join("model.def"))?,Some(&charsets.input),&charsets.output)?);
++    }
++    if all||options.unknown{
++        output.insert("unk.dic".into(),build_lexicon_bytes(&source,input,&[input.join("unk.def")],2,sizes,None,&charsets)?);
++    }
++    if all||options.sysdic{
++        let mut csv:Vec<PathBuf>=files.keys().filter(|p|p.parent()==Some(input)&&p.extension().and_then(|e|e.to_str()).is_some_and(|e|e.eq_ignore_ascii_case("csv"))).cloned().collect();
++        csv.sort();
++        output.insert("sys.dic".into(),build_lexicon_bytes(&source,input,&csv,0,sizes,None,&charsets)?);
++    }
++    if (all||options.sysdic||options.unknown||options.charcategory||options.matrix)
++       && charsets.output.encoding==UTF_8
++       && ["sys.dic","unk.dic","char.bin","matrix.bin"].iter().all(|k|output.contains_key(*k)){
++        let system=crate::mecab::system_dictionary_from_bytes(
++            output["sys.dic"].clone(),output["unk.dic"].clone(),
++            &output["char.bin"],&output["matrix.bin"])?;
++        output.insert("system.bin".into(),system);
++    }
++    if source.is_file(&input.join("dicrc")){
++        output.insert("dicrc".into(),source.read(&input.join("dicrc"))?);
++    }
++    Ok(output)
++}
++
++/// Native model.def → model.bin conversion on bytes (header selects input charset).
++pub fn build_model_from_bytes(bytes:&[u8],charset:&str)->io::Result<Vec<u8>>{
++    encode_model(bytes,None,&Charset::new(charset)?)
++}
+diff --git a/haqumei/Cargo.toml b/haqumei/Cargo.toml
+index 7b0ccd37f7029afdfaaa43de76b479e3cd47edcd..08f3f3f36d3aa8934db9cf458ce7a0bd7e11a521 100644
+--- a/haqumei/Cargo.toml
++++ b/haqumei/Cargo.toml
+@@ -77,3 +77,6 @@ tempfile = { workspace = true, optional = true }
+ [dev-dependencies]
+ serde_json.workspace = true
+ tempfile.workspace = true
++
++[target.'cfg(target_family = "wasm")'.dependencies]
++wasm-bindgen = "=0.2.127"
+diff --git a/haqumei/src/errors.rs b/haqumei/src/errors.rs
+index 2a94c9379d3bcac9839ecbdfc0cffdb20d798837..939d5f7f8ddcab909c1aa0b708d03f9d73a5aad9 100644
+--- a/haqumei/src/errors.rs
++++ b/haqumei/src/errors.rs
+@@ -61,6 +61,10 @@ pub enum HaqumeiError {
+         feature: &'static str,
+     },
+ 
++    #[cfg(target_family = "wasm")]
++    #[error("Kanalizer model not initialized; load the official model or disable predict_kana_english")]
++    KanalizerNotInitialized,
++
+     #[error("Phoneme pointer is null")]
+     NullPhonemePtr,
+ 
 diff --git a/haqumei/src/lib.rs b/haqumei/src/lib.rs
-index ad78aa3..0c35cd7 100644
+index ad78aa3f9eb00e18e0918770d9453819cbc4e606..8a14c2c49e4fe319c9c81e0229b3ddadbdc6bcb8 100644
 --- a/haqumei/src/lib.rs
 +++ b/haqumei/src/lib.rs
-@@ -9,7 +9,10 @@ mod macros;
+@@ -9,8 +9,13 @@ mod macros;
  mod calendar;
  mod identifier;
  pub mod ipa;
@@ -173,9 +690,12 @@ index ad78aa3..0c35cd7 100644
 +#[cfg(target_family = "wasm")]
 +#[path = "nani_predict_wasm.rs"]
  pub mod nani_predict;
++#[cfg(target_family = "wasm")]
++pub mod kanalizer_wasm;
  pub mod open_jtalk;
  pub mod options;
-@@ -20,10 +23,11 @@ mod roman;
+ pub mod phoneme;
+@@ -20,10 +25,11 @@ mod roman;
  pub mod utils;
  pub mod word_phoneme;
  
@@ -188,13 +708,14 @@ index ad78aa3..0c35cd7 100644
  pub use haqumei_jlabel::Label;
  #[cfg(feature = "inference")]
  use haqumei_kanalizer::Kanalizer;
-@@ -66,19 +70,21 @@ use crate::{
+@@ -66,19 +72,21 @@ use crate::{
          read_unknown_kanji, restore_loanword_kana, retreat_acc_nuc,
      },
  };
+-#[cfg(feature = "inference")]
 +#[cfg(any(feature = "inference",target_family = "wasm"))]
 +use crate::nani_predict::NaniPredictor;
- #[cfg(feature = "inference")]
++#[cfg(any(feature = "inference", target_family = "wasm"))]
  use crate::{
 -    nani_predict::NaniPredictor,
      postprocess::{
@@ -212,7 +733,7 @@ index ad78aa3..0c35cd7 100644
  static NANI_PREDICTOR: LazyLock<Mutex<NaniPredictor>> = LazyLock::new(|| {
      Mutex::new(NaniPredictor::new().expect("Failed to initialize NaniPredictor models"))
  });
-@@ -1038,7 +1044,7 @@ impl Haqumei {
+@@ -1038,11 +1046,11 @@ impl Haqumei {
          if options.modify_filler_accent {
              modify_filler_accent(&mut njd_features);
          }
@@ -221,7 +742,21 @@ index ad78aa3..0c35cd7 100644
          if options.predict_nani {
              self.predict_nani_reading(&mut njd_features);
          }
-@@ -1148,19 +1154,23 @@ impl Haqumei {
+-        #[cfg(feature = "inference")]
++        #[cfg(any(feature = "inference", target_family = "wasm"))]
+         if options.predict_kana_english {
+             predict_kana_english(&mut njd_features, morphs, protected);
+             modify_english_words(_text, &mut njd_features);
+@@ -1108,7 +1116,7 @@ impl Haqumei {
+         }
+ 
+         // 読みの復元より前に結合すると、GNU2 の 2 など、保護対象に続く読みが消える。
+-        #[cfg(feature = "inference")]
++        #[cfg(any(feature = "inference", target_family = "wasm"))]
+         if options.predict_kana_english {
+             merge_english_alphanumeric_words(&mut njd_features, morphs);
+         }
+@@ -1148,19 +1156,23 @@ impl Haqumei {
          Ok(njd_features)
      }
  
@@ -253,7 +788,7 @@ index ad78aa3..0c35cd7 100644
  
      impl_batch_method_haqumei!(
 diff --git a/haqumei/src/macros.rs b/haqumei/src/macros.rs
-index 483eddd..383e2cc 100644
+index 483edddcc2c34f3a7e6d4ffc88939bf6da2d0e36..383e2cc3cecbd4f369003fb48e2bbc15e07659e6 100644
 --- a/haqumei/src/macros.rs
 +++ b/haqumei/src/macros.rs
 @@ -15,6 +15,12 @@ macro_rules! impl_batch_method_haqumei {
@@ -309,7 +844,7 @@ index 483eddd..383e2cc 100644
      };
  }
 diff --git a/haqumei/src/open_jtalk.rs b/haqumei/src/open_jtalk.rs
-index 23735c0..7e44a5c 100644
+index 23735c07c8e077ac3635f903d2a6d97469c50f21..7e44a5c14dcd6067c5203f53b54a31f6bb020646 100644
 --- a/haqumei/src/open_jtalk.rs
 +++ b/haqumei/src/open_jtalk.rs
 @@ -27,6 +27,7 @@ use crate::{PitchAccent, ProsodyFormat};
@@ -321,7 +856,7 @@ index 23735c0..7e44a5c 100644
  
  use std::path::Path;
 diff --git a/haqumei/src/open_jtalk/dictionary.rs b/haqumei/src/open_jtalk/dictionary.rs
-index ba40947..7bc2bf8 100644
+index ba40947122abd341ae7fee522a75ed2148f63733..a1131cc028e083811015c2d1337dffb271d22805 100644
 --- a/haqumei/src/open_jtalk/dictionary.rs
 +++ b/haqumei/src/open_jtalk/dictionary.rs
 @@ -11,6 +11,7 @@ use std::{
@@ -332,13 +867,17 @@ index ba40947..7bc2bf8 100644
  use crate::{errors::HaqumeiError, open_jtalk::model::MecabModel};
  
  #[cfg(feature = "embed-dictionary")]
-@@ -36,6 +37,15 @@ fn resolve_path(path: &Path) -> Result<PathBuf, HaqumeiError> {
+@@ -36,6 +37,19 @@ fn resolve_path(path: &Path) -> Result<PathBuf, HaqumeiError> {
  }
  
  impl Dictionary {
 +    pub fn from_binary_blobs(system: &[u8], chars: &[u8], matrix: &[u8]) -> Result<Self, HaqumeiError> { Self::from_bytes(system, chars, matrix, &[]) }
 +    pub fn from_aligned_binary_blobs(system: AlignedDictionaryBytes, chars: &[u8], matrix: &[u8]) -> Result<Self, HaqumeiError> {
 +        let model = MecabModel::from_aligned_binary_blobs(system, chars, matrix)?;
++        Ok(Self { model: Arc::new(model), dict_dir: PathBuf::new() })
++    }
++    pub fn from_aligned_binary_blobs_with_user_dictionaries(system: AlignedDictionaryBytes, chars: &[u8], matrix: &[u8], users: &[&[u8]]) -> Result<Self, HaqumeiError> {
++        let model = MecabModel::from_aligned_binary_blobs_with_user_dictionaries(system, chars, matrix, users)?;
 +        Ok(Self { model: Arc::new(model), dict_dir: PathBuf::new() })
 +    }
 +    pub fn system_feature_count(&self) -> Result<usize, HaqumeiError> { self.model.system_feature_count() }
@@ -348,8 +887,19 @@ index ba40947..7bc2bf8 100644
      /// コンパイル済みの辞書をバイト列から読み込みます。
      ///
      /// `system.bin`、`char.bin`、`matrix.bin` の内容と、0 個以上の
+@@ -60,6 +74,10 @@ impl Dictionary {
+         })
+     }
+ 
++    pub fn dictionary_dimensions(&self) -> Result<(usize, usize, usize), HaqumeiError> {
++        Ok(self.model.model.as_ref().ok_or(HaqumeiError::GlobalDictionaryNotInitialized)?.dictionary_dimensions())
++    }
++
+     /// システム辞書からユーザー辞書を外した辞書を返します。
+     pub fn without_user_dictionaries(&self) -> Result<Self, HaqumeiError> {
+         if !self.dict_dir.as_os_str().is_empty() {
 diff --git a/haqumei/src/open_jtalk/model.rs b/haqumei/src/open_jtalk/model.rs
-index c11c62e..0aa79b7 100644
+index c11c62ed9fde7a7feef4855a9e2002b1f6e572f7..7e24f0e27ea1358c1048572255f621b525e36034 100644
 --- a/haqumei/src/open_jtalk/model.rs
 +++ b/haqumei/src/open_jtalk/model.rs
 @@ -1,6 +1,6 @@
@@ -360,7 +910,7 @@ index c11c62e..0aa79b7 100644
  
  use crate::errors::HaqumeiError;
  
-@@ -15,6 +15,18 @@ impl MecabModel {
+@@ -15,6 +15,24 @@ impl MecabModel {
          Ok(Self { model: Some(model) })
      }
  
@@ -376,10 +926,16 @@ index c11c62e..0aa79b7 100644
 +        Ok(Self { model: Some(model) })
 +    }
 +
++    pub(crate) fn from_aligned_binary_blobs_with_user_dictionaries(system: AlignedDictionaryBytes, chars: &[u8], matrix: &[u8], users: &[&[u8]]) -> Result<Self, HaqumeiError> {
++        let model = Model::from_aligned_binary_blobs_with_user_dictionaries(system, chars, matrix, users)
++            .map_err(|_| HaqumeiError::MecabLoadError)?;
++        Ok(Self { model: Some(model) })
++    }
++
      #[allow(unused)]
      pub(crate) fn new_uninitialized() -> Self {
          Self { model: None }
-@@ -23,4 +35,21 @@ impl MecabModel {
+@@ -23,4 +41,21 @@ impl MecabModel {
      pub(crate) fn is_initialized(&self) -> bool {
          self.model.is_some()
      }
@@ -402,32 +958,132 @@ index c11c62e..0aa79b7 100644
 +    }
  }
 diff --git a/haqumei/src/options.rs b/haqumei/src/options.rs
-index ebd26f3..6e492bc 100644
+index ebd26f3a764a53f523de758fba4f7ac9c34def37..60c0075f2310448edd05f5256b9646d43eb7cdef 100644
 --- a/haqumei/src/options.rs
 +++ b/haqumei/src/options.rs
-@@ -575,7 +575,7 @@ impl HaqumeiOptions {
+@@ -575,8 +575,8 @@ impl HaqumeiOptions {
      pub(crate) fn validate_features(&self) -> Result<(), crate::errors::HaqumeiError> {
          #[cfg(not(feature = "inference"))]
          for (option, enabled) in [
 -            ("predict_nani", self.predict_nani),
+-            ("predict_kana_english", self.predict_kana_english),
 +            ("predict_nani", self.predict_nani && !cfg!(target_family = "wasm")),
-             ("predict_kana_english", self.predict_kana_english),
++            ("predict_kana_english", self.predict_kana_english && !cfg!(target_family = "wasm")),
          ] {
              if enabled {
-@@ -605,7 +605,7 @@ impl Default for HaqumeiOptions {
+                 return Err(crate::errors::HaqumeiError::FeatureDisabled {
+@@ -585,6 +585,10 @@ impl HaqumeiOptions {
+                 });
+             }
+         }
++        #[cfg(target_family = "wasm")]
++        if self.predict_kana_english && !crate::kanalizer_wasm::is_initialized() {
++            return Err(crate::errors::HaqumeiError::KanalizerNotInitialized);
++        }
+         Ok(())
+     }
+ }
+@@ -605,8 +609,8 @@ impl Default for HaqumeiOptions {
              revert_yotsugana: false,
              normalize_iu: None,
              modify_filler_accent: true,
 -            predict_nani: cfg!(feature = "inference"),
+-            predict_kana_english: cfg!(feature = "inference"),
 +            predict_nani: cfg!(any(feature = "inference",target_family = "wasm")),
-             predict_kana_english: cfg!(feature = "inference"),
++            predict_kana_english: cfg!(any(feature = "inference", target_family = "wasm")),
              modify_context_reading: true,
              modify_old_province_yomi: true,
+             modify_numeral_reading: true,
 diff --git a/haqumei/src/postprocess.rs b/haqumei/src/postprocess.rs
-index 3d57c39..9f17d87 100644
+index 3d57c39d8697a9ff8b781455ca5bdcf8fd41434e..fcb0727c2bce6570cb9f88788d0c4650ad49318d 100644
 --- a/haqumei/src/postprocess.rs
 +++ b/haqumei/src/postprocess.rs
-@@ -579,7 +579,7 @@ pub(crate) fn merge_english_alphanumeric_words(
+@@ -2,7 +2,7 @@ mod context_reading;
+ pub(crate) use context_reading::{
+     prepare_context_ha, prepare_context_segments, prepare_context_words, prepare_word_readings,
+ };
+-#[cfg(feature = "inference")]
++#[cfg(any(feature = "inference", target_family = "wasm"))]
+ mod english;
+ mod loanword_kana;
+ mod numeral;
+@@ -13,12 +13,14 @@ mod unknown_kanji;
+ mod utils;
+ 
+ use std::borrow::Cow;
+-#[cfg(feature = "inference")]
++#[cfg(any(feature = "inference", target_family = "wasm"))]
+ use std::collections::HashMap;
+ use std::ops::Range;
+ 
+ #[cfg(feature = "inference")]
+ use haqumei_kanalizer::{ConvertOptions, MaxLength};
++#[cfg(target_family = "wasm")]
++use crate::kanalizer_wasm::{ConvertOptions, MaxLength};
+ use unicode_normalization::{IsNormalized, UnicodeNormalization as _, is_nfc_quick, is_nfkc_quick};
+ 
+ use crate::{
+@@ -32,7 +34,11 @@ use crate::{
+     },
+ };
+ #[cfg(feature = "inference")]
+-use crate::{KANALIZER, KANALIZER_CACHE, MecabMorph, open_jtalk::njd_char_spans};
++use crate::{KANALIZER, KANALIZER_CACHE};
++#[cfg(target_family = "wasm")]
++use crate::kanalizer_wasm::{KANALIZER, KANALIZER_CACHE};
++#[cfg(any(feature = "inference", target_family = "wasm"))]
++use crate::{MecabMorph, open_jtalk::njd_char_spans};
+ pub(crate) use context_reading::modify_context_reading;
+ pub(crate) use loanword_kana::restore_loanword_kana;
+ pub(crate) use numeral::{modify_fraction_denominator, modify_group_reading};
+@@ -272,7 +278,7 @@ pub(crate) fn modify_old_province_yomi(njd_features: &mut [NjdFeature]) {
+ /// n字アルファベット: A E I O U Y を含まない文字のとき、処理しない
+ #[rustfmt::skip]
+ #[inline(always)]
+-#[cfg(feature = "inference")]
++#[cfg(any(feature = "inference", target_family = "wasm"))]
+ fn should_use_kanalizer(chars: &[char]) -> bool {
+     if chars.len() == 1 {
+         return false;
+@@ -304,7 +310,7 @@ fn should_use_kanalizer(chars: &[char]) -> bool {
+ /// "IT" は辞書に拾われ、pos == "名詞" になる一方で、"it" は "i" と "t" と分かれた
+ /// pos_group1 == "アルファベット" の `NjdFeature` になってしまう。
+ /// そこで、入力上で隣接するアルファベットを結合し、条件を満たすものを `Kanalizer` に通している。
+-#[cfg(feature = "inference")]
++#[cfg(any(feature = "inference", target_family = "wasm"))]
+ pub(crate) fn predict_kana_english(
+     njd_features: &mut Vec<NjdFeature>,
+     morphs: &[MecabMorph],
+@@ -397,7 +403,10 @@ pub(crate) fn predict_kana_english(
+         let chars: Vec<char> = f.string.chars().collect();
+ 
+         if should_use_kanalizer(&chars) {
++            #[cfg(not(target_family = "wasm"))]
+             let mut kanalizer = KANALIZER.lock().unwrap();
++            #[cfg(target_family = "wasm")]
++            let mut kanalizer = KANALIZER.get().expect("validated Kanalizer initialization").lock().unwrap();
+ 
+             let options = ConvertOptions {
+                 max_length: MaxLength::Fixed(
+@@ -424,7 +433,7 @@ pub(crate) fn predict_kana_english(
+ }
+ 
+ /// 空白に接しておらず、英字に挟まれたハイフンから休止を除く。
+-#[cfg(feature = "inference")]
++#[cfg(any(feature = "inference", target_family = "wasm"))]
+ pub(crate) fn suppress_english_hyphen_pause(
+     njd_features: &mut [NjdFeature],
+     morphs: &[MecabMorph],
+@@ -461,7 +470,7 @@ pub(crate) fn suppress_english_hyphen_pause(
+ }
+ 
+ /// 入力上で英字から始まって連続する英数字を 1 つの形態素へ戻す。
+-#[cfg(feature = "inference")]
++#[cfg(any(feature = "inference", target_family = "wasm"))]
+ pub(crate) fn merge_english_alphanumeric_words(
+     njd_features: &mut Vec<NjdFeature>,
+     morphs: &[MecabMorph],
+@@ -579,7 +588,7 @@ pub(crate) fn merge_english_alphanumeric_words(
  }
  
  impl Haqumei {
@@ -436,3 +1092,12 @@ index 3d57c39..9f17d87 100644
      pub(crate) fn predict_nani_reading(&mut self, njd_features: &mut [NjdFeature]) {
          for i in 0..njd_features.len() {
              if njd_features[i].orig == "何" {
+@@ -594,7 +603,7 @@ impl Haqumei {
+     }
+ }
+ 
+-#[cfg(feature = "inference")]
++#[cfg(any(feature = "inference", target_family = "wasm"))]
+ pub(crate) fn modify_english_words(text: &str, njd_features: &mut [NjdFeature]) {
+     if njd_features.len() < 2 {
+         return;
